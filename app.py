@@ -35,18 +35,18 @@ st.markdown(
         margin-bottom: 30px;
     }
 
-    .metric-card {
-        background: #f7f8fa;
-        padding: 18px;
-        border-radius: 12px;
-        text-align: center;
-        border: 1px solid #e5e7eb;
-    }
-
     .benchmark-title {
         font-size: 24px;
         font-weight: 650;
         margin-top: 20px;
+    }
+
+    .pdf-card {
+        background: #f7f8fa;
+        padding: 10px 14px;
+        border-radius: 10px;
+        margin-bottom: 6px;
+        border: 1px solid #e5e7eb;
     }
 
     </style>
@@ -56,7 +56,7 @@ st.markdown(
 
 
 # ============================================================
-# LOAD RAG SYSTEM
+# LOAD RAG
 # ============================================================
 
 @st.cache_resource
@@ -71,11 +71,17 @@ rag = load_rag()
 # SESSION STATE
 # ============================================================
 
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
 if "benchmark_results" not in st.session_state:
     st.session_state.benchmark_results = []
 
 if "last_index_stats" not in st.session_state:
     st.session_state.last_index_stats = None
+
+if "indexed_files" not in st.session_state:
+    st.session_state.indexed_files = []
 
 
 # ============================================================
@@ -87,36 +93,47 @@ with st.sidebar:
     st.title("📄 PDF Scanner")
 
     st.write(
-        "Upload PDFs, configure chunking, "
-        "and ask questions using RAG."
+        "Upload multiple PDFs and ask multiple "
+        "questions using Retrieval-Augmented Generation."
     )
 
     st.divider()
 
-    # --------------------------------------------------------
-    # PDF UPLOAD
-    # --------------------------------------------------------
+    # ========================================================
+    # MULTIPLE PDF UPLOAD
+    # ========================================================
+
+    st.subheader("📚 Documents")
 
     uploaded_files = st.file_uploader(
         "Upload PDF files",
         type=["pdf"],
         accept_multiple_files=True,
+        key="pdf_uploader",
     )
 
     if uploaded_files:
 
-        st.write(
-            f"**{len(uploaded_files)} PDF(s) selected**"
+        st.success(
+            f"{len(uploaded_files)} PDF(s) selected"
         )
 
         for file in uploaded_files:
-            st.caption(f"📄 {file.name}")
+
+            st.markdown(
+                f"""
+                <div class="pdf-card">
+                    📄 {file.name}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+    # ========================================================
+    # CHUNKING SETTINGS
+    # ========================================================
 
     st.divider()
-
-    # --------------------------------------------------------
-    # CHUNKING SETTINGS
-    # --------------------------------------------------------
 
     st.subheader("⚙️ Chunking Settings")
 
@@ -141,13 +158,12 @@ with st.sidebar:
     chunk_overlap = st.number_input(
         "Chunk Overlap",
         min_value=0,
-        max_value=1000,
+        max_value=2000,
         value=100,
         step=50,
-        help="Number of characters shared between consecutive chunks.",
+        help="Number of characters shared between chunks.",
     )
 
-    # Prevent invalid configuration
     if chunk_overlap >= chunk_size:
 
         st.warning(
@@ -155,21 +171,20 @@ with st.sidebar:
         )
 
     st.caption(
-        f"Current configuration: "
-        f"**{chunk_strategy} | "
+        f"Configuration: **{chunk_strategy} | "
         f"{chunk_size} / {chunk_overlap}**"
     )
 
-    st.divider()
-
-    # --------------------------------------------------------
+    # ========================================================
     # INDEX BUTTON
-    # --------------------------------------------------------
+    # ========================================================
+
+    st.divider()
 
     if uploaded_files:
 
         if st.button(
-            "🔍 Index Documents",
+            "🔍 Index All Documents",
             use_container_width=True,
             type="primary",
         ):
@@ -183,7 +198,7 @@ with st.sidebar:
             else:
 
                 with st.spinner(
-                    "Reading, chunking and indexing PDFs..."
+                    f"Indexing {len(uploaded_files)} PDF(s)..."
                 ):
 
                     try:
@@ -213,23 +228,30 @@ with st.sidebar:
 
                         st.session_state.last_index_stats = stats
 
+                        # Save indexed file names
+
+                        st.session_state.indexed_files = [
+                            file.name
+                            for file in uploaded_files
+                        ]
+
                         # Add benchmark result
+
                         st.session_state.benchmark_results.append(
                             {
                                 "Strategy": chunk_strategy,
                                 "Chunk Size": chunk_size,
                                 "Overlap": chunk_overlap,
-                                "Chunks": stats["chunks"],
+                                "Files": stats["files"],
                                 "Pages": stats["pages"],
-                                "Index Time (s)": round(
-                                    total_time,
-                                    3
-                                ),
+                                "Chunks": stats["chunks"],
+                                "Index Time (s)": total_time,
                             }
                         )
 
                         st.success(
-                            "Documents indexed successfully!"
+                            f"Successfully indexed "
+                            f"{len(uploaded_files)} PDF(s)!"
                         )
 
                     except Exception as e:
@@ -238,9 +260,25 @@ with st.sidebar:
                             f"Indexing failed: {e}"
                         )
 
-    # --------------------------------------------------------
+    # ========================================================
+    # INDEXED FILES
+    # ========================================================
+
+    if st.session_state.indexed_files:
+
+        st.divider()
+
+        st.subheader("📂 Indexed PDFs")
+
+        for filename in st.session_state.indexed_files:
+
+            st.caption(
+                f"✅ {filename}"
+            )
+
+    # ========================================================
     # DATABASE STATS
-    # --------------------------------------------------------
+    # ========================================================
 
     st.divider()
 
@@ -248,6 +286,21 @@ with st.sidebar:
         "Indexed Chunks",
         rag.get_stats(),
     )
+
+    # ========================================================
+    # CLEAR CHAT
+    # ========================================================
+
+    st.divider()
+
+    if st.button(
+        "🗑️ Clear Chat",
+        use_container_width=True,
+    ):
+
+        st.session_state.messages = []
+
+        st.rerun()
 
 
 # ============================================================
@@ -261,59 +314,73 @@ st.markdown(
 
 st.markdown(
     '<div class="subtitle">'
-    "Ask questions about your uploaded documents "
-    "and experiment with different chunking strategies."
+    "Upload multiple PDFs and ask multiple questions "
+    "across all your documents."
     "</div>",
     unsafe_allow_html=True,
 )
 
 
 # ============================================================
-# CURRENT CONFIGURATION
+# CURRENT INDEX CONFIGURATION
 # ============================================================
 
 if st.session_state.last_index_stats:
 
     stats = st.session_state.last_index_stats
 
-    st.subheader("📊 Current Configuration")
+    st.subheader("📊 Current Index Configuration")
 
-    col1, col2, col3, col4 = st.columns(4)
+    col1, col2, col3, col4, col5 = st.columns(5)
 
     with col1:
+
         st.metric(
-            "Chunk Strategy",
-            stats["strategy"],
+            "PDFs",
+            stats["files"],
         )
 
     with col2:
+
         st.metric(
-            "Chunk Size",
-            stats["chunk_size"],
+            "Pages",
+            stats["pages"],
         )
 
     with col3:
-        st.metric(
-            "Overlap",
-            stats["chunk_overlap"],
-        )
 
-    with col4:
         st.metric(
             "Chunks",
             stats["chunks"],
         )
 
+    with col4:
+
+        st.metric(
+            "Chunk Size",
+            stats["chunk_size"],
+        )
+
+    with col5:
+
+        st.metric(
+            "Overlap",
+            stats["chunk_overlap"],
+        )
+
     st.caption(
-        f"Indexing time: **{stats['total_time']} seconds**"
+        f"Strategy: **{stats['strategy']}** "
+        f"• Indexing Time: **{stats['total_time']}s**"
     )
 
 
 # ============================================================
-# BENCHMARK SECTION
+# CHUNKING BENCHMARK
 # ============================================================
 
 if st.session_state.benchmark_results:
+
+    st.divider()
 
     st.markdown(
         '<div class="benchmark-title">'
@@ -323,8 +390,7 @@ if st.session_state.benchmark_results:
     )
 
     st.write(
-        "Compare the indexing performance of different "
-        "chunk sizes, overlaps and strategies."
+        "Compare the configurations used for indexing."
     )
 
     st.dataframe(
@@ -333,14 +399,10 @@ if st.session_state.benchmark_results:
         hide_index=True,
     )
 
-    # --------------------------------------------------------
-    # FASTEST CONFIGURATION
-    # --------------------------------------------------------
-
-    results = st.session_state.benchmark_results
+    # Find fastest
 
     fastest = min(
-        results,
+        st.session_state.benchmark_results,
         key=lambda x: x["Index Time (s)"]
     )
 
@@ -349,7 +411,7 @@ if st.session_state.benchmark_results:
         f"**{fastest['Strategy']} | "
         f"Chunk Size {fastest['Chunk Size']} | "
         f"Overlap {fastest['Overlap']}** "
-        f"— {fastest['Index Time (s)']} seconds"
+        f"— {fastest['Index Time (s)']:.3f}s"
     )
 
     if st.button(
@@ -362,42 +424,149 @@ if st.session_state.benchmark_results:
 
 
 # ============================================================
-# QUESTION
+# CHAT HISTORY
 # ============================================================
 
 st.divider()
 
+for message in st.session_state.messages:
+
+    with st.chat_message(
+        message["role"]
+    ):
+
+        st.write(
+            message["content"]
+        )
+
+        # Show sources for assistant messages
+
+        if (
+            message["role"] == "assistant"
+            and message.get("sources")
+        ):
+
+            st.markdown(
+                "#### 📚 Sources"
+            )
+
+            for i, source in enumerate(
+                message["sources"],
+                start=1,
+            ):
+
+                filename = source.get(
+                    "source",
+                    "Unknown",
+                )
+
+                page = source.get(
+                    "page",
+                    "?",
+                )
+
+                distance = source.get(
+                    "distance"
+                )
+
+                if distance is not None:
+
+                    title = (
+                        f"{i}. {filename} "
+                        f"— Page {page} "
+                        f"(distance: {distance:.4f})"
+                    )
+
+                else:
+
+                    title = (
+                        f"{i}. {filename} "
+                        f"— Page {page}"
+                    )
+
+                with st.expander(title):
+
+                    st.write(
+                        source.get(
+                            "text",
+                            ""
+                        )
+                    )
+
+            # Performance
+
+            if message.get("retrieval_time") is not None:
+
+                st.caption(
+                    f"Retrieval: "
+                    f"{message['retrieval_time']:.3f}s"
+                    f" • "
+                    f"LLM Generation: "
+                    f"{message['generation_time']:.3f}s"
+                    f" • "
+                    f"Total: "
+                    f"{message['total_time']:.3f}s"
+                )
+
+
+# ============================================================
+# CHAT INPUT
+# ============================================================
+
 question = st.chat_input(
-    "Ask something about your PDFs..."
+    "Ask a question about your PDFs..."
 )
 
 
 # ============================================================
-# RAG QUERY
+# PROCESS QUESTION
 # ============================================================
 
 if question:
 
     # --------------------------------------------------------
-    # USER MESSAGE
+    # Check documents
     # --------------------------------------------------------
+
+    if rag.get_stats() == 0:
+
+        st.warning(
+            "No indexed documents found. "
+            "Upload one or more PDFs and click "
+            "**Index All Documents** first."
+        )
+
+        st.stop()
+
+    # --------------------------------------------------------
+    # Save user message
+    # --------------------------------------------------------
+
+    st.session_state.messages.append(
+        {
+            "role": "user",
+            "content": question,
+        }
+    )
+
+    # Display immediately
 
     with st.chat_message("user"):
 
         st.write(question)
 
     # --------------------------------------------------------
-    # ASSISTANT
+    # Assistant response
     # --------------------------------------------------------
 
     with st.chat_message("assistant"):
 
-        # ----------------------------------------------------
+        # ====================================================
         # RETRIEVAL
-        # ----------------------------------------------------
+        # ====================================================
 
         with st.spinner(
-            "🔎 Searching your documents..."
+            "🔎 Searching all indexed PDFs..."
         ):
 
             retrieval_start = time.perf_counter()
@@ -412,74 +581,51 @@ if question:
                 - retrieval_start
             )
 
-        # ----------------------------------------------------
-        # NO RESULTS
-        # ----------------------------------------------------
-
         if not retrieved:
 
-            st.warning(
-                "No indexed documents found. "
-                "Upload PDFs and click "
-                "**Index Documents** first."
+            answer = (
+                "I could not find this information "
+                "in the uploaded documents."
+            )
+
+            st.write(answer)
+
+            st.session_state.messages.append(
+                {
+                    "role": "assistant",
+                    "content": answer,
+                    "sources": [],
+                    "retrieval_time": retrieval_time,
+                    "generation_time": 0,
+                    "total_time": retrieval_time,
+                }
             )
 
         else:
 
-            # ------------------------------------------------
-            # RETRIEVAL METRICS
-            # ------------------------------------------------
+            # =================================================
+            # RETRIEVAL INFO
+            # =================================================
 
             col1, col2 = st.columns(2)
 
             with col1:
+
                 st.metric(
                     "Retrieved Chunks",
                     len(retrieved),
                 )
 
             with col2:
+
                 st.metric(
                     "Retrieval Time",
                     f"{retrieval_time:.3f}s",
                 )
 
-            # ------------------------------------------------
-            # RETRIEVED CONTEXT
-            # ------------------------------------------------
-
-            st.write(
-                "### 📚 Retrieved Context"
-            )
-
-            for i, document in enumerate(
-                retrieved,
-                start=1,
-            ):
-
-                source = document.get(
-                    "source",
-                    "Unknown",
-                )
-
-                page = document.get(
-                    "page",
-                    "?",
-                )
-
-                with st.expander(
-                    f"{i}. {source} — Page {page}"
-                ):
-
-                    st.write(
-                        document["text"]
-                    )
-
-            st.divider()
-
-            # ------------------------------------------------
+            # =================================================
             # GENERATE ANSWER
-            # ------------------------------------------------
+            # =================================================
 
             with st.spinner(
                 "🤖 Generating answer..."
@@ -501,26 +647,114 @@ if question:
                         - generation_start
                     )
 
+                    total_time = (
+                        retrieval_time
+                        + generation_time
+                    )
+
+                    # -----------------------------------------
+                    # ANSWER
+                    # -----------------------------------------
+
                     st.markdown(
                         "### 💡 Answer"
                     )
 
                     st.write(answer)
 
-                    # ------------------------------------------------
+                    # -----------------------------------------
+                    # SOURCES
+                    # -----------------------------------------
+
+                    st.markdown(
+                        "### 📚 Sources"
+                    )
+
+                    for i, document in enumerate(
+                        retrieved,
+                        start=1,
+                    ):
+
+                        source = document.get(
+                            "source",
+                            "Unknown",
+                        )
+
+                        page = document.get(
+                            "page",
+                            "?",
+                        )
+
+                        distance = document.get(
+                            "distance"
+                        )
+
+                        if distance is not None:
+
+                            title = (
+                                f"{i}. {source} "
+                                f"— Page {page} "
+                                f"(distance: {distance:.4f})"
+                            )
+
+                        else:
+
+                            title = (
+                                f"{i}. {source} "
+                                f"— Page {page}"
+                            )
+
+                        with st.expander(title):
+
+                            st.write(
+                                document["text"]
+                            )
+
+                    # -----------------------------------------
                     # PERFORMANCE
-                    # ------------------------------------------------
+                    # -----------------------------------------
 
                     st.caption(
                         f"Retrieval: "
                         f"{retrieval_time:.3f}s"
-                        f"  •  "
+                        f" • "
                         f"LLM Generation: "
                         f"{generation_time:.3f}s"
+                        f" • "
+                        f"Total: "
+                        f"{total_time:.3f}s"
+                    )
+
+                    # -----------------------------------------
+                    # SAVE ASSISTANT MESSAGE
+                    # -----------------------------------------
+
+                    st.session_state.messages.append(
+                        {
+                            "role": "assistant",
+                            "content": answer,
+                            "sources": retrieved,
+                            "retrieval_time": retrieval_time,
+                            "generation_time": generation_time,
+                            "total_time": total_time,
+                        }
                     )
 
                 except Exception as e:
 
-                    st.error(
+                    error_message = (
                         f"LLM generation failed: {e}"
+                    )
+
+                    st.error(error_message)
+
+                    st.session_state.messages.append(
+                        {
+                            "role": "assistant",
+                            "content": error_message,
+                            "sources": retrieved,
+                            "retrieval_time": retrieval_time,
+                            "generation_time": 0,
+                            "total_time": retrieval_time,
+                        }
                     )
